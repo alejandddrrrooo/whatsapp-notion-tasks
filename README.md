@@ -1,24 +1,18 @@
 # WhatsApp → Notion Task Assistant
 
-Asistente que escanea conversaciones de WhatsApp con Andrés Bilbao y extrae tareas de **creaci&oacute;n de contenido** (deep research, art&iacute;culos de Substack, scripts de reel, posts de LinkedIn) directo a una base de datos de Notion.
+Asistente que escanea conversaciones de WhatsApp y extrae tareas a Notion usando Claude AI. **Cada persona configura qu&eacute; tipo de tareas detectar** seg&uacute;n su rol: contenido, partnerships, ventas, experimentos, etc.
 
 ## Qu&eacute; hace
 
-1. **Escaneo hist&oacute;rico** (`scan-content`) — Lee todo el historial de chat con Andr&eacute;s, agrupa mensajes consecutivos sobre el mismo tema, y detecta tareas de contenido usando Claude.
+1. **Escaneo hist&oacute;rico** (`scan-content`) — Lee todo el historial de un chat, agrupa mensajes consecutivos sobre el mismo tema, y detecta tareas usando Claude con un prompt **personalizable**.
 2. **Listener en tiempo real** (`dev`) — Escucha nuevos mensajes entrantes y detecta tareas autom&aacute;ticamente.
 3. **Recordatorio diario** (`reminder`) — Env&iacute;a un resumen de tareas pendientes por WhatsApp.
 
-### Tipos de contenido que detecta
-- Deep research (investigaciones profundas)
-- Art&iacute;culos de Substack
-- Posts de LinkedIn
-- Scripts para reels de Instagram / TikTok
-- Contenido derivado de enlaces compartidos (Instagram, TikTok, X.com, Substack)
-
-### Lo que NO detecta
-- Tareas operativas (llamar, coordinar, enviar accesos)
-- Conversaci&oacute;n casual
-- Preguntas o cosas ya hechas
+### Ejemplos de uso por rol
+- **Contenido**: deep research, art&iacute;culos de Substack, scripts de reel, posts de LinkedIn
+- **Partnerships**: contactar partners, intros, follow-ups, deals
+- **Ventas**: experimentos de pricing, campa&ntilde;as, outbound, demos
+- **Cualquier otro**: configura tu propio prompt y keywords
 
 ---
 
@@ -80,7 +74,27 @@ Edita `contacts.json` con el n&uacute;mero de Andr&eacute;s:
 
 > El formato del ID es: `{c&oacute;digo_pa&iacute;s}{n&uacute;mero}@c.us`
 
-### 4. Vincular WhatsApp
+### 4. Configurar detecci&oacute;n (scan-config.json)
+
+```bash
+cp scan-config.example.json scan-config.json
+```
+
+Este archivo controla **qu&eacute; tipo de tareas detectar**. Tiene 3 campos clave:
+
+| Campo | Qu&eacute; es |
+|---|---|
+| `keywords` | Palabras clave para pre-filtrar mensajes (ahorra llamadas a la API) |
+| `systemPrompt` | El prompt de Claude que define qu&eacute; tareas detectar y c&oacute;mo clasificarlas |
+| `notionDatabaseId` | ID de la base de datos Notion donde crear las tareas |
+
+Hay ejemplos listos para copiar en `examples/`:
+- `scan-config-partnerships.json` — para partnerships y desarrollo de negocio
+- `scan-config-sales.json` — para ventas y experimentos de crecimiento
+
+O personaliza el tuyo ajustando el prompt y los keywords.
+
+### 6. Vincular WhatsApp
 
 La primera vez que ejecutes cualquier comando, aparecer&aacute; un c&oacute;digo QR en la terminal:
 
@@ -94,7 +108,7 @@ npm run scan-content
 
 La sesi&oacute;n se guarda localmente en `.wwebjs_auth/` (no se sube al repo).
 
-### 5. Configurar Notion
+### 7. Configurar Notion
 
 1. Crea una [integraci&oacute;n interna](https://www.notion.so/my-integrations) en Notion
 2. Dale permisos de **lectura y escritura**
@@ -185,19 +199,21 @@ src/
 
 ## Personalizar la detecci&oacute;n
 
-El prompt de detecci&oacute;n est&aacute; en `src/scan-content.ts` (variable `SYSTEM_PROMPT`). Puedes ajustarlo para:
+Todo se configura en `scan-config.json` (no hace falta tocar c&oacute;digo):
 
-- Cambiar los tipos de contenido que detecta
-- Ser m&aacute;s o menos estricto
-- Agregar nuevos tipos de tareas
+### Keywords
+Los `keywords` son el pre-filtro r&aacute;pido. Solo los mensajes que contienen al menos un keyword pasan al an&aacute;lisis con Claude. Esto ahorra costos de API (de ~2000 mensajes, solo ~100-150 se env&iacute;an a Claude).
 
-Los keywords de pre-filtro est&aacute;n en la funci&oacute;n `isContentRelated()` del mismo archivo. Solo los mensajes que pasan el pre-filtro se env&iacute;an a Claude (ahorra costos de API).
+### System Prompt
+El `systemPrompt` define qu&eacute; tareas detectar. Ac&aacute; es donde cada persona adapta la herramienta a su rol. El prompt debe:
+1. Describir los tipos de tareas a detectar
+2. Listar lo que NO debe detectar
+3. Definir el formato JSON de respuesta
 
-## Agrupaci&oacute;n de mensajes
+Ver `examples/` para plantillas de partnerships, ventas, etc.
 
-El scan v2 agrupa mensajes consecutivos cercanos (separados por m&aacute;ximo 8 mensajes en la timeline) en un solo bloque de an&aacute;lisis. Esto evita que 5 mensajes sobre "velocidad y precisi&oacute;n" generen 5 tareas separadas — se consolidan en una sola.
-
-El par&aacute;metro `GROUP_GAP` en `scan-content.ts` controla la distancia m&aacute;xima entre mensajes para agruparlos.
+### Group Gap
+`groupGap` controla cu&aacute;ntos mensajes de separaci&oacute;n entre dos candidatos se permite antes de considerarlos grupos distintos. Default: 8. Esto evita que 5 mensajes sobre el mismo tema generen 5 tareas — se consolidan en una sola.
 
 ---
 

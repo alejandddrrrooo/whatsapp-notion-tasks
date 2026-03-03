@@ -2,65 +2,84 @@ import { getWhatsAppClient } from "./whatsapp/client.js";
 import { config } from "./config.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { Client } from "@notionhq/client";
+import { readFileSync } from "fs";
+import { join, dirname } from "path";
+import { fileURLToPath } from "url";
 
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(__dirname, "..");
+
+// ── Cargar scan-config.json ──────────────────────────────────────────
+interface ScanConfig {
+  notionDatabaseId: string;
+  keywords: string[];
+  groupGap: number;
+  systemPrompt: string;
+}
+
+function loadScanConfig(): ScanConfig {
+  const path = join(ROOT, "scan-config.json");
+  try {
+    const raw = readFileSync(path, "utf-8");
+    const parsed = JSON.parse(raw);
+
+    if (!parsed.notionDatabaseId || parsed.notionDatabaseId.includes("TU_DATABASE")) {
+      console.error("❌ Configura notionDatabaseId en scan-config.json");
+      process.exit(1);
+    }
+    if (!parsed.keywords?.length) {
+      console.error("❌ Agrega al menos un keyword en scan-config.json");
+      process.exit(1);
+    }
+    if (!parsed.systemPrompt) {
+      console.error("❌ Falta systemPrompt en scan-config.json");
+      process.exit(1);
+    }
+
+    return {
+      notionDatabaseId: parsed.notionDatabaseId,
+      keywords: parsed.keywords,
+      groupGap: parsed.groupGap || 8,
+      systemPrompt: parsed.systemPrompt,
+    };
+  } catch (err: any) {
+    if (err.code === "ENOENT") {
+      console.error("❌ No se encontró scan-config.json");
+      console.error("   Copia scan-config.example.json → scan-config.json y personalízalo.");
+    } else {
+      console.error("❌ Error leyendo scan-config.json:", err.message);
+    }
+    process.exit(1);
+  }
+}
+
+const scanConfig = loadScanConfig();
+
+// ── Setup ────────────────────────────────────────────────────────────
 const BATCH_SIZE = 100;
 const DELAY_MS = 600;
 
-// Máximo de mensajes entre dos candidatos para considerarlos del mismo grupo
-const GROUP_GAP = 8;
-
 const notion = new Client({ auth: config.notionApiKey });
 const anthropic = new Anthropic({ apiKey: config.anthropicApiKey });
-
-// Database ID de "Bilbaos Substack" (la base de datos inline)
-const DATA_SOURCE_DB_ID = "2eb1bee8-cf92-8057-a245-e39dc7193424";
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// Pre-filtro: solo mensajes que hablen de contenido
-function isContentRelated(msg: string): boolean {
+// ── Pre-filtro por keywords del config ───────────────────────────────
+function matchesKeywords(msg: string): boolean {
   const lower = msg.toLowerCase();
-  const keywords = [
-    "deep research",
-    "substack",
-    "artículo",
-    "articulo",
-    "texto sobre",
-    "texto de",
-    "escribir sobre",
-    "escribir un",
-    "armar un",
-    "instagram.com",
-    "tiktok.com",
-    "x.com",
-    "twitter.com",
-    "substack.com",
-    "linkedin.com",
-    "reel",
-    "post de linkedin",
-    "carrusel",
-    "script",
-  ];
-  return keywords.some((kw) => lower.includes(kw));
+  return scanConfig.keywords.some((kw) => lower.includes(kw.toLowerCase()));
 }
 
+// ── Agrupación de mensajes ───────────────────────────────────────────
 interface MessageGroup {
-  /** Los mensajes candidatos (content-related) del grupo */
   candidateMessages: any[];
-  /** Todos los mensajes del rango (para contexto), incluyendo los propios */
   contextMessages: any[];
-  /** Índices en allMessages del primer y último candidato */
   firstIdx: number;
   lastIdx: number;
 }
 
-/**
- * Agrupa mensajes candidatos consecutivos (cercanos en la timeline).
- * Si dos candidatos están separados por más de GROUP_GAP mensajes,
- * se consideran grupos distintos.
- */
 function groupConsecutiveMessages(
   allMessages: any[],
   candidateSet: Set<any>
@@ -74,9 +93,7 @@ function groupConsecutiveMessages(
     const msg = allMessages[i];
     if (!candidateSet.has(msg)) continue;
 
-    // Si este candidato está lejos del anterior, cerrar grupo actual
-    if (currentCandidates.length > 0 && i - lastCandidateIdx > GROUP_GAP) {
-      // Cerrar grupo: contexto = desde 2 antes del primero hasta 2 después del último
+    if (currentCandidates.length > 0 && i - lastCandidateIdx > scanConfig.groupGap) {
       const ctxStart = Math.max(0, currentFirstIdx - 2);
       const ctxEnd = Math.min(allMessages.length, lastCandidateIdx + 3);
       groups.push({
@@ -95,7 +112,6 @@ function groupConsecutiveMessages(
     lastCandidateIdx = i;
   }
 
-  // Cerrar último grupo
   if (currentCandidates.length > 0) {
     const ctxStart = Math.max(0, currentFirstIdx - 2);
     const ctxEnd = Math.min(allMessages.length, lastCandidateIdx + 3);
@@ -110,58 +126,26 @@ function groupConsecutiveMessages(
   return groups;
 }
 
-const SYSTEM_PROMPT = `Eres un detector de tareas de CREACIÓN DE CONTENIDO en conversaciones de WhatsApp.
-
-Te voy a dar un BLOQUE de mensajes consecutivos de una conversación. Estos mensajes pueden referirse a UNA o VARIAS tareas de contenido distintas.
-
-SOLO detectas estos tipos de tareas:
-1. Deep research — investigaciones profundas sobre un tema específico
-2. Artículos/textos de Substack — artículos que se deben escribir o publicar
-3. Contenido derivado de enlaces — cuando alguien comparte un link de Instagram, TikTok, X.com, LinkedIn o Substack y pide hacer algo con él (artículo, reel, post, script, etc.)
-
-NO detectes:
-- Tareas operativas (llamar, grabar, coordinar horarios, enviar algo, dar acceso, mandar gratis)
-- Conversación casual o preguntas
-- Cosas que ya pasaron o ya están hechas
-- Tareas de gestión (backlog, Google Sheets, zoom, etc.)
-- Estrategias generales sin una pieza de contenido específica
-- Mensajes que solo comparten links sin pedir crear algo específico
-
-IMPORTANTE:
-- Si varios mensajes se refieren al MISMO tema/contenido (ej: "hacer artículo de velocidad y precisión" + link de Instagram sobre lo mismo + "linkear al libro"), AGRÚPALOS como UNA SOLA tarea.
-- Si hay mensajes sobre temas DISTINTOS, crea tareas separadas.
-- Sé conciso en los títulos.
-
-Responde SIEMPRE en JSON:
-{
-  "tasks": [
-    {
-      "title": "Título corto y claro",
-      "type": "deep_research" | "articulo_substack" | "post_linkedin" | "reel_instagram" | "script_video" | "otro_contenido",
-      "description": "Descripción breve de qué se debe crear",
-      "sourceUrl": "URL principal de referencia si hay una, o null",
-      "status": "Not started"
-    }
-  ]
-}
-
-Si NO hay tareas de contenido en el bloque: {"tasks": []}`;
-
+// ── Notion: títulos existentes ───────────────────────────────────────
 async function fetchExistingTitles(): Promise<string[]> {
   const titles: string[] = [];
   let startCursor: string | undefined = undefined;
 
   while (true) {
     const response = await notion.databases.query({
-      database_id: DATA_SOURCE_DB_ID,
+      database_id: scanConfig.notionDatabaseId,
       start_cursor: startCursor,
       page_size: 100,
     });
 
     for (const page of response.results) {
-      const titleProp = (page as any).properties?.Name?.title;
-      if (titleProp?.[0]?.plain_text) {
-        titles.push(titleProp[0].plain_text);
+      const props = (page as any).properties;
+      // Buscar la primera propiedad tipo title
+      for (const key of Object.keys(props)) {
+        if (props[key]?.title?.[0]?.plain_text) {
+          titles.push(props[key].title[0].plain_text);
+          break;
+        }
       }
     }
 
@@ -178,7 +162,6 @@ function isDuplicate(title: string, existingTitles: string[]): boolean {
     (existing) =>
       existing.toLowerCase().includes(lower) ||
       lower.includes(existing.toLowerCase()) ||
-      // Fuzzy: si comparten más de 3 palabras largas
       existing
         .toLowerCase()
         .split(" ")
@@ -186,10 +169,8 @@ function isDuplicate(title: string, existingTitles: string[]): boolean {
   );
 }
 
-async function analyzeGroup(
-  group: MessageGroup,
-  contactName: string
-) {
+// ── Análisis con Claude ──────────────────────────────────────────────
+async function analyzeGroup(group: MessageGroup, contactName: string) {
   const contextStr = group.contextMessages
     .map((m: any) => `${m.fromMe ? "Yo" : contactName}: ${m.body || "[media]"}`)
     .join("\n");
@@ -201,11 +182,11 @@ async function analyzeGroup(
   const response = await anthropic.messages.create({
     model: "claude-sonnet-4-20250514",
     max_tokens: 800,
-    system: SYSTEM_PROMPT,
+    system: scanConfig.systemPrompt,
     messages: [
       {
         role: "user",
-        content: `Contacto: ${contactName}\n\nContexto completo de la conversación:\n${contextStr}\n\nMensajes a analizar (bloque de ${group.candidateMessages.length} mensajes relacionados con contenido):\n${messagesStr}`,
+        content: `Contacto: ${contactName}\n\nContexto completo de la conversación:\n${contextStr}\n\nMensajes a analizar (bloque de ${group.candidateMessages.length} mensajes):\n${messagesStr}`,
       },
     ],
   });
@@ -219,6 +200,7 @@ async function analyzeGroup(
   return parsed.tasks || [];
 }
 
+// ── Crear página en Notion ───────────────────────────────────────────
 async function createNotionPage(
   task: any,
   originalMessages: string[],
@@ -229,7 +211,7 @@ async function createNotionPage(
     .join("\n");
 
   await notion.pages.create({
-    parent: { database_id: DATA_SOURCE_DB_ID },
+    parent: { database_id: scanConfig.notionDatabaseId },
     properties: {
       Name: { title: [{ text: { content: task.title } }] },
       Status: { status: { name: task.status || "Not started" } },
@@ -272,8 +254,12 @@ async function createNotionPage(
   });
 }
 
+// ── Scan principal ───────────────────────────────────────────────────
 async function scanContent() {
-  console.log("🔍 Escaneo de CONTENIDO (v2 — con agrupación)\n");
+  console.log("🔍 Escaneo personalizado (v3 — configurable)\n");
+  console.log(`   📂 Config: scan-config.json`);
+  console.log(`   🔑 Keywords: ${scanConfig.keywords.length}`);
+  console.log(`   📊 Group gap: ${scanConfig.groupGap}\n`);
 
   // 1. Cargar títulos existentes de Notion
   console.log("📋 Cargando títulos existentes de Notion...");
@@ -309,12 +295,12 @@ async function scanContent() {
               !m.fromMe &&
               m.body &&
               m.body.trim().length > 10 &&
-              isContentRelated(m.body)
+              matchesKeywords(m.body)
           )
         );
 
         console.log(
-          `   ${candidateSet.size} mensajes relacionados con contenido\n`
+          `   ${candidateSet.size} mensajes filtrados por keywords\n`
         );
 
         // Agrupar mensajes consecutivos
@@ -339,7 +325,7 @@ async function scanContent() {
           const tasks = await analyzeGroup(group, contact.name);
 
           if (tasks.length === 0) {
-            console.log(`   ⬜ No es tarea de contenido`);
+            console.log(`   ⬜ No es tarea relevante`);
             skipped++;
           }
 
@@ -356,7 +342,6 @@ async function scanContent() {
               );
               await createNotionPage(task, originalTexts, ts);
               created++;
-              // Agregar al listado para evitar duplicados en el mismo scan
               existingTitles.push(task.title);
               console.log(`   ✅ ${task.type}: ${task.title}`);
             }

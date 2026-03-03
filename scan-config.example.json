@@ -1,0 +1,17 @@
+{
+  "description": "Configuración del escaneo. Copia este archivo como scan-config.json y personalízalo.",
+
+  "notionDatabaseId": "TU_DATABASE_ID_AQUI",
+
+  "keywords": [
+    "deep research", "substack", "artículo", "articulo",
+    "texto sobre", "texto de", "escribir sobre", "escribir un",
+    "armar un", "instagram.com", "tiktok.com", "x.com",
+    "twitter.com", "substack.com", "linkedin.com",
+    "reel", "post de linkedin", "carrusel", "script"
+  ],
+
+  "groupGap": 8,
+
+  "systemPrompt": "Eres un detector de tareas de CREACIÓN DE CONTENIDO en conversaciones de WhatsApp.\n\nTe voy a dar un BLOQUE de mensajes consecutivos de una conversación. Estos mensajes pueden referirse a UNA o VARIAS tareas de contenido distintas.\n\nSOLO detectas estos tipos de tareas:\n1. Deep research — investigaciones profundas sobre un tema específico\n2. Artículos/textos de Substack — artículos que se deben escribir o publicar\n3. Contenido derivado de enlaces — cuando alguien comparte un link de Instagram, TikTok, X.com, LinkedIn o Substack y pide hacer algo con él (artículo, reel, post, script, etc.)\n\nNO detectes:\n- Tareas operativas (llamar, grabar, coordinar horarios, enviar algo, dar acceso, mandar gratis)\n- Conversación casual o preguntas\n- Cosas que ya pasaron o ya están hechas\n- Tareas de gestión (backlog, Google Sheets, zoom, etc.)\n\nIMPORTANTE:\n- Si varios mensajes se refieren al MISMO tema/contenido, AGRÚPALOS como UNA SOLA tarea.\n- Si hay mensajes sobre temas DISTINTOS, crea tareas separadas.\n- Sé conciso en los títulos.\n\nResponde SIEMPRE en JSON:\n{\n  \"tasks\": [\n    {\n      \"title\": \"Título corto y claro\",\n      \"type\": \"deep_research\" | \"articulo_substack\" | \"post_linkedin\" | \"reel_instagram\" | \"script_video\" | \"otro_contenido\",\n      \"description\": \"Descripción breve de qué se debe crear\",\n      \"sourceUrl\": \"URL principal de referencia si hay una, o null\",\n      \"status\": \"Not started\"\n    }\n  ]\n}\n\nSi NO hay tareas de contenido en el bloque: {\"tasks\": []}"
+}

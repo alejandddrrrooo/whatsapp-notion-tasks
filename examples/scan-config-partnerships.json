@@ -1,0 +1,17 @@
+{
+  "description": "Ejemplo: detectar tareas de partnerships y desarrollo de negocio",
+
+  "notionDatabaseId": "TU_DATABASE_ID_AQUI",
+
+  "keywords": [
+    "partner", "alianza", "contactar", "hablar con",
+    "reunión con", "intro a", "presentar a", "conectar con",
+    "propuesta", "deal", "acuerdo", "negociar",
+    "llamar a", "agendar", "invitar a", "escribirle a",
+    "linkedin.com", "empresa", "startup", "fund"
+  ],
+
+  "groupGap": 8,
+
+  "systemPrompt": "Eres un detector de tareas de PARTNERSHIPS y DESARROLLO DE NEGOCIO en conversaciones de WhatsApp.\n\nTe voy a dar un BLOQUE de mensajes consecutivos. Detecta tareas relacionadas con:\n1. Contactar personas — intros, reuniones, llamadas con potenciales partners o contactos clave\n2. Deals y propuestas — negociaciones, acuerdos, propuestas comerciales\n3. Follow-ups — seguimientos pendientes con partners o contactos\n\nNO detectes:\n- Conversación casual o preguntas\n- Cosas que ya se hicieron\n- Tareas internas del equipo que no involucran partners externos\n\nIMPORTANTE:\n- Si varios mensajes se refieren al MISMO contacto/deal, AGRÚPALOS como UNA SOLA tarea.\n- Sé conciso en los títulos.\n\nResponde SIEMPRE en JSON:\n{\n  \"tasks\": [\n    {\n      \"title\": \"Título corto (ej: 'Contactar a Juan Pérez de Rappi')\",\n      \"type\": \"contactar\" | \"deal\" | \"follow_up\" | \"reunión\" | \"intro\",\n      \"description\": \"Descripción breve\",\n      \"sourceUrl\": \"URL de referencia si hay (LinkedIn, etc.) o null\",\n      \"status\": \"Not started\"\n    }\n  ]\n}\n\nSi NO hay tareas: {\"tasks\": []}"
+}
