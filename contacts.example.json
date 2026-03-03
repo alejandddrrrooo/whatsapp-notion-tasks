@@ -1,0 +1,11 @@
+{
+  "description": "Lista de contactos a monitorear. Copia este archivo como contacts.json y pon el número de Andrés con tu código de país.",
+  "contacts": [
+    {
+      "id": "1XXXXXXXXXX@c.us",
+      "name": "Bilbao",
+      "type": "individual"
+    }
+  ],
+  "groups": []
+}
